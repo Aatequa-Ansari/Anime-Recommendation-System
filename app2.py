@@ -205,6 +205,6 @@ if st.button("Get Recommendations 🔥"):
 st.markdown("""
 <hr>
 <div class="footer">
-✨ Developed by <b>Aateuq Ansari</b>
+✨ Developed by <b>Aatequa Ansari</b>
 </div>
 """, unsafe_allow_html=True)
