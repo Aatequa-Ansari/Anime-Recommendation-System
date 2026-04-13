@@ -2,8 +2,9 @@
 # IMPORT LIBRARIES
 # =========================
 import streamlit as st
-import pickle
+import pandas as pd
 import requests
+from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 # =========================
@@ -18,14 +19,40 @@ st.set_page_config(
 # =========================
 # LOAD DATA
 # =========================
-with open('tfidf.pkl', 'rb') as f:
-    tfidf_matrix = pickle.load(f)
+@st.cache_data
+def load_data():
+    df = pd.read_csv("anime.csv")
 
-with open('indices.pkl', 'rb') as f:
-    indices = pickle.load(f)
+    # Clean data
+    df = df.drop_duplicates(subset="name")
+    df = df.reset_index(drop=True)
 
-with open('anime_data.pkl', 'rb') as f:
-    anime = pickle.load(f)
+    # Fill missing values
+    df["genre"] = df["genre"].fillna("")
+    df["type"] = df["type"].fillna("")
+
+    # Create combined features
+    df["combined_features"] = df["genre"] + " " + df["type"]
+
+    return df
+
+anime = load_data()
+
+# =========================
+# CREATE TF-IDF
+# =========================
+@st.cache_resource
+def create_tfidf(data):
+    tfidf = TfidfVectorizer(stop_words="english")
+    matrix = tfidf.fit_transform(data["combined_features"])
+    return matrix
+
+tfidf_matrix = create_tfidf(anime)
+
+# =========================
+# CREATE INDEX
+# =========================
+indices = pd.Series(anime.index, index=anime["name"]).drop_duplicates()
 
 # =========================
 # FETCH POSTER
@@ -39,25 +66,28 @@ def fetch_poster(name):
         return "https://via.placeholder.com/300x400?text=No+Image"
 
 # =========================
-# RECOMMEND FUNCTION (UPDATED)
+# RECOMMEND FUNCTION
 # =========================
 def recommend(title):
+    if title not in indices:
+        return pd.DataFrame()
+
     idx = indices[title]
 
-    # ✅ compute similarity dynamically (NO cosine_sim.pkl)
-    sim_scores = cosine_similarity(tfidf_matrix[idx], tfidf_matrix)
+    sim_scores = cosine_similarity(tfidf_matrix[idx], tfidf_matrix).flatten()
+    sim_scores = list(enumerate(sim_scores))
 
-    sim_scores = list(enumerate(sim_scores[0]))
     sim_scores = sorted(sim_scores, key=lambda x: x[1], reverse=True)[1:9]
 
     anime_indices = [i[0] for i in sim_scores]
+
     return anime.iloc[anime_indices]
 
 # =========================
 # CLEAN DROPDOWN
 # =========================
-anime_sorted = anime.sort_values(by='members', ascending=False)
-anime_list = anime_sorted['name'].dropna().unique()[:2000]
+anime_sorted = anime.sort_values(by="members", ascending=False)
+anime_list = anime_sorted["name"].dropna().unique()[:2000]
 
 # =========================
 # CSS (NETFLIX STYLE)
@@ -147,24 +177,24 @@ if st.button("Get Recommendations 🔥"):
 
     results = recommend(selected_anime)
 
-    st.markdown("## 🎯 Recommended Anime")
+    if results.empty:
+        st.error("No recommendations found.")
+    else:
+        st.markdown("## 🎯 Recommended Anime")
 
-    # ✅ FIXED GRID (4 per row properly)
-    for i in range(0, len(results), 4):
         cols = st.columns(4)
-        batch = results.iloc[i:i+4]
 
-        for col, (_, row) in zip(cols, batch.iterrows()):
-            poster = fetch_poster(row['name'])
+        for i, row in results.iterrows():
+            with cols[i % 4]:
+                poster = fetch_poster(row['name'])
 
-            with col:
                 st.markdown(f"""
                 <div class="card">
                     <img src="{poster}" width="100%" style="height:250px; object-fit:cover;">
                     <h4 style="color:white;">{row['name']}</h4>
                     <p style="color:lightgray;">
-                    ⭐ {row['rating']} <br>
-                    🎬 {row['type']}
+                    ⭐ {row.get('rating', 'N/A')} <br>
+                    🎬 {row.get('type', 'N/A')}
                     </p>
                 </div>
                 """, unsafe_allow_html=True)
